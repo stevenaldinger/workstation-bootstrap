@@ -60,8 +60,8 @@ $WinGetVersion = '1.29.380'
 $MinimumBuild = 22631
 # The starter files are listed, with their checksums, in start.sha256 at the commit that last
 # changed them. Only that manifest's own checksum is pinned here.
-$FilesCommit = '4dfed37797e9f4bddd4184e8dfacf325c7aa3455'
-$ManifestSha256 = '99ed1cd052ec2d8f6624b239ce109322f38cdaaf4ced46cecfc8482dcc6ffe32'
+$FilesCommit = 'e41b50a572f14e50c06f2ef3c21be160ed022787'
+$ManifestSha256 = '76f4388e87b6eccadaf9f29177efa9e2252b90433caea81198d27b7ddc448f7d'
 $RawUrl = "https://raw.githubusercontent.com/stevenaldinger/workstation-bootstrap/$FilesCommit"
 $WorkDir = Join-Path $env:LOCALAPPDATA 'workstation-bootstrap'
 $BinDir = Join-Path $env:USERPROFILE '.local\bin'
