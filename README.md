@@ -4,7 +4,7 @@
 
 `stevenaldinger/workstation-bootstrap` is the public starter for a private workstation setup repository. A new Mac or Windows computer has no GitHub credential, so it cannot clone the private repository directly. The starter runs first, sets up the machine's identity, and then clones the private repository and hands off to it.
 
-The starter holds no account identifiers or email addresses. The one personal value it needs, the 1Password sign-in address, is passed as a command argument. It does carry a short package list for its own stage (`stage1.toml` on a Mac and `stage1-windows.toml` on Windows: the 1Password app, its command line, and Git) and the settings for the identity and the clone (`start.toml`: the key's item title and vault, the private repository's address, its checkout folder, and its hook folder).
+The starter holds no account identifiers or email addresses. The one personal value it needs, the 1Password sign-in address, is passed as a command argument. It does carry a short package list for its own stage (`stage1.toml` on a Mac and `stage1-windows.toml` on Windows: the 1Password app, its command line, and Git) and the settings for the identity and the clone (`start.toml`: the format of each machine's key item title, the title of the key machines used to share, the vault, the private repository's address, its checkout folder, and its hook folder).
 
 The repository also holds the proof engine and the checks for both.
 
@@ -89,8 +89,8 @@ Every download uses `curl` with `--proto '=https' --tlsv1.2`, connection and tot
 2. Install the packages in `stage1.toml`: the 1Password app and command line, and Git.
 3. Sign in to the personal 1Password account.
 4. Turn on the 1Password command-line integration and the SSH agent.
-5. Create the SSH key `GitHub SSH (workstation)` in the personal Private vault, and write its public half to `~/.ssh/github_workstation.pub`. The vault is searched by exact title first, and a failed search stops the run instead of creating a second key. No private key file is ever written.
-6. Register the key with GitHub through the GitHub CLI, after the one-time-code approval, then drop the key-registration scope from the token and verify the SSH handshake through the 1Password agent. A token that keeps the scope stops the run with the command to remove it, and a repeated run finishes the removal.
+5. Create this machine's own SSH key `GitHub SSH (<name>)` in the personal Private vault, and write its public half to `~/.ssh/github_workstation.pub`. Every machine has its own key, so revoking one machine's key on GitHub leaves the others working. The name is the short hostname, lowercased, with every run of characters other than letters, digits, and dashes turned into one dash (`machine` when nothing is left), so a title never holds a slash. The name and the title are recorded in `~/.config/ws/machine.toml` (`%USERPROFILE%\.config\ws\machine.toml` on Windows), which later runs and the private repository's `ws` read; an unreadable file stops the run instead of being replaced. A machine set up before keys were per machine keeps the shared key `GitHub SSH (workstation)` when its public key file already holds that key. The vault is searched by exact title first, and a failed search stops the run instead of creating a second key. No private key file is ever written.
+6. Register the key with GitHub as `workstation (<name>)` through the GitHub CLI, after the one-time-code approval, then drop the key-registration scope from the token and verify the SSH handshake through the 1Password agent. A token that keeps the scope stops the run with the command to remove it, and a repeated run finishes the removal.
 7. Clone the private repository to `~/.config/mise` over SSH and set its hook directory. An existing checkout of the same remote is fast-forwarded; any other non-empty directory stops the run with its path.
 8. Hand off to `~/.config/mise/bin/ws bootstrap`.
 

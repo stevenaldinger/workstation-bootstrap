@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -41,6 +42,11 @@ WORK_ACCOUNT = {
     "account_uuid": "ACCOUNTWORK0000000000000000",
     "shorthand": "work",
 }
+# Every test machine reports this hostname, so its name and key item are known.
+HOSTNAME = "Test-Mac.local"
+MACHINE_NAME = "test-mac"
+KEY_ITEM = "GitHub SSH (test-mac)"
+LEGACY_ITEM = "GitHub SSH (workstation)"
 
 
 @functools.cache
@@ -155,6 +161,7 @@ def build_machine(
     system_path = os.environ["PATH"] if sys.platform == "win32" else "/usr/bin:/bin"
     monkeypatch.setenv("PATH", os.pathsep.join([str(bin_dir), system_path]))
     monkeypatch.delenv("WS_REPO_URL", raising=False)
+    monkeypatch.setattr(socket, "gethostname", lambda: HOSTNAME)
     return Machine(home, bin_dir, fake_dir)
 
 

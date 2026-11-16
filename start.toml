@@ -2,8 +2,14 @@
 # for another account or another setup repository; none is secret.
 
 [identity]
-# The 1Password item that holds the GitHub SSH key, and the vault it lives in.
-item_title = "GitHub SSH (workstation)"
+# Each machine has its own GitHub SSH key, so revoking one machine's key leaves the others
+# working. Its 1Password item is titled from the machine's name, which ~/.config/ws/machine.toml
+# records along with the title. No title may hold a slash.
+item_title_format = "GitHub SSH ({machine})"
+# The key every machine shared before keys were per machine. A machine whose public key file
+# already holds this item's key keeps using it instead of getting a new one.
+legacy_item_title = "GitHub SSH (workstation)"
+# The vault the key items live in.
 vault = "Private"
 # The public half of the key is written to this file under ~/.ssh.
 key_file_name = "github_workstation.pub"

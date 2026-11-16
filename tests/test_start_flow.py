@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from starter_support import (
+    KEY_ITEM,
     PERSONAL_ACCOUNT,
     PERSONAL_EMAIL,
     Machine,
@@ -346,7 +347,8 @@ def test_every_item_command_names_the_account_explicitly(machine: Machine) -> No
 
 def test_an_existing_key_item_is_used_not_recreated(machine: Machine) -> None:
     satisfied(machine)
-    machine.update(lambda world: world.update(item="ssh-ed25519 AAAAexisting comment"))
+    existing = "ssh-ed25519 AAAAexisting comment"
+    machine.update(lambda world: world.update(items={KEY_ITEM: existing}))
     ctx = make_context(machine)
     identity.sign_in(ctx)
     identity.create_key(ctx)
@@ -374,21 +376,22 @@ def test_an_unreadable_item_list_is_a_lookup_error_not_a_missing_key(
     identity.sign_in(ctx)
     ctx.run = lambda argv, env=None, **kw: base.Completed(0, output, output)
     with pytest.raises(base.StageError, match="Could not look for the key"):
-        identity.key_item_exists(ctx)
+        identity.key_item_exists(ctx, KEY_ITEM)
 
 
 def test_an_item_with_a_similar_title_does_not_count_as_the_key(machine: Machine) -> None:
     satisfied(machine)
     ctx = make_context(machine)
     identity.sign_in(ctx)
-    listing = '[{"title": "GitHub SSH (workstation) copy"}, {"title": "other"}]'
+    listing = f'[{{"title": "{KEY_ITEM} copy"}}, {{"title": "other"}}]'
     ctx.run = lambda argv, env=None, **kw: base.Completed(0, listing, listing)
-    assert identity.key_item_exists(ctx) is False
+    assert identity.key_item_exists(ctx, KEY_ITEM) is False
 
 
 def test_the_public_key_falls_back_to_the_item_field(machine: Machine) -> None:
     satisfied(machine)
-    machine.update(lambda world: world.update(item="ssh-ed25519 AAAAfield comment", read_mode="x"))
+    field = "ssh-ed25519 AAAAfield comment"
+    machine.update(lambda world: world.update(items={KEY_ITEM: field}, read_mode="x"))
     ctx = make_context(machine)
     identity.sign_in(ctx)
     identity.create_key(ctx)
@@ -397,7 +400,7 @@ def test_the_public_key_falls_back_to_the_item_field(machine: Machine) -> None:
 
 def test_an_unreadable_public_key_stops_with_the_cause(machine: Machine) -> None:
     satisfied(machine)
-    machine.update(lambda world: world.update(item="not-a-key", read_mode="x"))
+    machine.update(lambda world: world.update(items={KEY_ITEM: "not-a-key"}, read_mode="x"))
     ctx = make_context(machine)
     identity.sign_in(ctx)
     with pytest.raises(base.StageError, match="could not be read"):

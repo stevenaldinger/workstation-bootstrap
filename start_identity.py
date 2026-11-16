@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import socket
+import tempfile
+import tomllib
 from collections.abc import Callable
 from pathlib import Path, PurePath
 
@@ -20,6 +23,16 @@ KEY_SCOPE = "admin:public_key"
 # GitHub's host keys, shipped beside this file and covered by the starter's checksum manifest.
 KNOWN_HOSTS = Path(__file__).with_name("github_known_hosts")
 GREETING_RE = re.compile(r"Hi (?P<login>[\w-]+)! You've successfully authenticated")
+MACHINE_FILE_HEADER = (
+    "# This machine's identity for the workstation setup; written by the starter and ws, "
+    "never committed."
+)
+# The machine file's keys in the order they are written; any other key follows, sorted. The
+# starter writes name and key_item; the setup repository's ws writes role.
+MACHINE_KEY_ORDER = ("name", "key_item", "role")
+BARE_KEY_RE = re.compile(r"[A-Za-z0-9_-]+")
+NAME_UNSAFE_RE = re.compile(r"[^a-z0-9-]+")
+DEFAULT_MACHINE_NAME = "machine"
 
 
 def personal_account(ctx: Context) -> dict[str, str] | None:
@@ -106,24 +119,20 @@ def public_key_from_item(text: str) -> str:
     return ""
 
 
-def read_public_key(ctx: Context) -> str:
-    """The key through `op read`, falling back to the item's JSON field."""
+def read_public_key(ctx: Context, title: str) -> str:
+    """The key of the item `title` through `op read`, falling back to the item's JSON field."""
     identity = ctx.config.identity
-    reference = f"op://{identity.vault}/{identity.item_title}/{PUBLIC_KEY_FIELD_LABEL}"
+    reference = f"op://{identity.vault}/{title}/{PUBLIC_KEY_FIELD_LABEL}"
     read = ctx.run(["op", "read", reference, "--account", ctx.account_id], None)
     key = read.stdout.strip()
     if read.returncode == 0 and key.startswith(KEY_PREFIX):
         return key
-    item = ctx.run(
-        ["op", "item", "get", identity.item_title, *item_arguments(ctx), "--format", "json"], None
-    )
+    item = ctx.run(["op", "item", "get", title, *item_arguments(ctx), "--format", "json"], None)
     key = public_key_from_item(item.stdout)
     if key.startswith(KEY_PREFIX):
         return key
     raise StageError(
-        MESSAGES["key.unreadable"].format(
-            item=identity.item_title, detail=tail(read.output or item.output)
-        )
+        MESSAGES["key.unreadable"].format(item=title, detail=tail(read.output or item.output))
     )
 
 
@@ -132,43 +141,136 @@ def ensure_ssh_dir(ctx: Context) -> None:
     ctx.ssh_dir.chmod(SSH_DIR_MODE)
 
 
-def key_item_exists(ctx: Context) -> bool:
-    """Whether the vault already holds the key item; a failed lookup is an error, not "no"."""
-    identity = ctx.config.identity
+def item_titles(ctx: Context, wanted: str) -> set[str]:
+    """Every item title in the vault; a failed lookup is an error, not an empty vault."""
+    vault = ctx.config.identity.vault
     listing = ctx.run(["op", "item", "list", *item_arguments(ctx), "--format", "json"], None)
 
     def lookup_failed(detail: str) -> StageError:
-        values = {"item": identity.item_title, "vault": identity.vault, "detail": detail}
+        values = {"item": wanted, "vault": vault, "detail": detail}
         return StageError(MESSAGES["key.lookup-failed"].format(**values))
 
     if listing.returncode != 0:
         raise lookup_failed(tail(listing.output) or f"exit {listing.returncode}")
     try:
-        titles = {str(item["title"]) for item in json.loads(listing.stdout)}
+        return {str(item["title"]) for item in json.loads(listing.stdout)}
     except (ValueError, KeyError, TypeError) as error:
         raise lookup_failed(f"unreadable item list ({error})") from error
-    return identity.item_title in titles
+
+
+def key_item_exists(ctx: Context, title: str) -> bool:
+    """Whether the vault already holds the item `title`, matched exactly."""
+    return title in item_titles(ctx, title)
+
+
+def read_machine_file(path: Path) -> dict[str, str]:
+    """The machine file's string keys, or nothing when there is no file.
+
+    A file that cannot be read, is not TOML, or holds anything but strings stops the run, so
+    a value another tool wrote is never overwritten by a guess.
+    """
+    if not path.exists():
+        return {}
+    try:
+        with path.open("rb") as handle:
+            raw = tomllib.load(handle)
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise StageError(MESSAGES["machine.unreadable"].format(path=path, detail=error)) from error
+    for key, value in raw.items():
+        if not isinstance(value, str):
+            detail = f"{key} is not a string"
+            raise StageError(MESSAGES["machine.unreadable"].format(path=path, detail=detail))
+    return dict(raw)
+
+
+def toml_string(text: str) -> str:
+    """A TOML basic string: JSON's escapes, plus DEL, which TOML also forbids unescaped."""
+    return json.dumps(text).replace("\x7f", "\\u007f")
+
+
+def toml_key(key: str) -> str:
+    return key if BARE_KEY_RE.fullmatch(key) else toml_string(key)
+
+
+def write_machine_file(path: Path, values: dict[str, str]) -> None:
+    """Write the machine file atomically: the known keys first, then the others sorted."""
+    known = [key for key in MACHINE_KEY_ORDER if key in values]
+    others = sorted(key for key in values if key not in MACHINE_KEY_ORDER)
+    lines = [MACHINE_FILE_HEADER]
+    lines += [f"{toml_key(key)} = {toml_string(values[key])}" for key in known + others]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write("\n".join(lines) + "\n")
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def hostname_machine_name() -> str:
+    """The short hostname as a name: lowercase letters, digits, and dashes, never a slash."""
+    short = socket.gethostname().split(".")[0].lower()
+    return NAME_UNSAFE_RE.sub("-", short).strip("-") or DEFAULT_MACHINE_NAME
+
+
+def machine_name(ctx: Context) -> str:
+    """The name the machine file records, or the one the hostname gives."""
+    return read_machine_file(ctx.machine_file).get("name") or hostname_machine_name()
+
+
+def same_key(first: str, second: str) -> bool:
+    """Whether two public key lines hold one key: the type and base64 body, not the comment."""
+    return first.split()[:2] == second.split()[:2] and len(first.split()) > 1
+
+
+def holds_legacy_key(ctx: Context, titles: set[str]) -> bool:
+    """Whether this machine already uses the shared key: its public key file holds it."""
+    legacy = ctx.config.identity.legacy_item_title
+    if legacy not in titles or not ctx.key_file.is_file():
+        return False
+    local = ctx.key_file.read_text(encoding="utf-8")
+    return same_key(local, read_public_key(ctx, legacy))
+
+
+def resolve_key_item(ctx: Context) -> str:
+    """The title of this machine's key item, recorded with its name in the machine file."""
+    values = read_machine_file(ctx.machine_file)
+    name = values.get("name") or hostname_machine_name()
+    title = values.get("key_item", "")
+    if not title:
+        legacy = ctx.config.identity.legacy_item_title
+        if holds_legacy_key(ctx, item_titles(ctx, legacy)):
+            title = legacy
+            ctx.console.say("key.adopted", item=title)
+        else:
+            title = ctx.config.identity.item_title(name)
+    if "/" in title:
+        raise StageError(MESSAGES["machine.slash"].format(item=title, path=ctx.machine_file))
+    if values.get("name") != name or values.get("key_item") != title:
+        write_machine_file(ctx.machine_file, {**values, "name": name, "key_item": title})
+    return title
 
 
 def create_key(ctx: Context) -> None:
-    """Create the key item and write its public half, each only when missing or different."""
-    identity = ctx.config.identity
-    if not key_item_exists(ctx):
+    """Create this machine's key item and write its public half, each only when needed."""
+    vault = ctx.config.identity.vault
+    title = resolve_key_item(ctx)
+    if not key_item_exists(ctx, title):
         generate = ["--category", "ssh", "--ssh-generate-key", "ed25519"]
         created = ctx.run(
-            ["op", "item", "create", *generate, "--title", identity.item_title]
+            ["op", "item", "create", *generate, "--title", title]
             + [*item_arguments(ctx), "--format", "json"],
             None,
         )
         if created.returncode != 0:
             raise StageError(
-                MESSAGES["key.unreadable"].format(
-                    item=identity.item_title, detail=tail(created.output)
-                )
+                MESSAGES["key.unreadable"].format(item=title, detail=tail(created.output))
             )
-        ctx.console.say("key.created", item=identity.item_title, vault=identity.vault)
+        ctx.console.say("key.created", item=title, vault=vault)
     ensure_ssh_dir(ctx)
-    content = read_public_key(ctx) + "\n"
+    content = read_public_key(ctx, title) + "\n"
     current = ctx.key_file.read_text(encoding="utf-8") if ctx.key_file.is_file() else None
     if current != content:
         ctx.key_file.write_text(content, encoding="utf-8")
@@ -279,7 +381,7 @@ def register_key(ctx: Context) -> None:
     )
     key = ctx.key_file.read_text(encoding="utf-8").strip()
     if not key_is_registered(ctx, key):
-        title = f"workstation ({socket.gethostname().split('.')[0]})"
+        title = f"workstation ({machine_name(ctx)})"
         added = ctx.run(
             [
                 "gh",

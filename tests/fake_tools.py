@@ -70,7 +70,8 @@ LOGGED_ENV = ("MISE_YES", "PATH", "WSL_UTF8", "PYTHONUTF8")
 DEFAULT_WORLD: World = {
     "app_accounts": [],
     "integration": False,
-    "item": None,
+    # The vault's SSH key items: title to public key.
+    "items": {},
     "read_mode": "read",
     "key_counter": 0,
     "item_list_error": "",
@@ -204,19 +205,17 @@ def op(argv: list[str], world: World) -> int:
 
 
 def op_item(argv: list[str], world: World) -> int:
-    item = world["item"]
+    items: dict[str, str] = world["items"]
     if argv[:2] == ["item", "list"]:
         if world["item_list_error"]:
             return fail(world["item_list_error"])
-        listed = []
-        if item is not None:
-            listed.append({"id": "itemid00000000000000000000", "title": "GitHub SSH (workstation)"})
+        listed = [{"id": f"itemid{n:020d}", "title": title} for n, title in enumerate(items)]
         print(json.dumps(listed))
         return 0
     if argv[:2] == ["item", "get"]:
-        if item is None:
-            return fail('[ERROR] "GitHub SSH (workstation)" isn\'t an item in any vault')
-        field = {"id": "public_key", "label": "public key", "value": item}
+        if argv[2] not in items:
+            return fail(f'[ERROR] "{argv[2]}" isn\'t an item in any vault')
+        field = {"id": "public_key", "label": "public key", "value": items[argv[2]]}
         print(json.dumps({"title": argv[2], "fields": [field]}))
         return 0
     if argv[:2] == ["item", "create"]:
@@ -226,14 +225,18 @@ def op_item(argv: list[str], world: World) -> int:
         if option(argv, "--category") != "ssh" or option(argv, "--ssh-generate-key") != "ed25519":
             return fail("[ERROR] the fake creates only a generated Ed25519 SSH key item", 64)
         world["key_counter"] += 1
-        world["item"] = f"ssh-ed25519 AAAAC3Fake{world['key_counter']:04d} generated"
+        title = option(argv, "--title")
+        items[title] = f"ssh-ed25519 AAAAC3Fake{world['key_counter']:04d} generated"
         save(world)
-        print(json.dumps({"id": "itemid00000000000000000000", "title": option(argv, "--title")}))
+        print(json.dumps({"id": "itemid00000000000000000000", "title": title}))
         return 0
     if argv[0] == "read":
-        if item is None or world["read_mode"] != "read":
+        # op://<vault>/<item>/<field>, where an item title never holds a slash.
+        parts = argv[1].removeprefix("op://").split("/")
+        title = parts[1] if len(parts) == 3 else ""
+        if title not in items or world["read_mode"] != "read":
             return fail("[ERROR] could not read secret: field not found")
-        print(item)
+        print(items[title])
         return 0
     return unsupported("op", argv)
 

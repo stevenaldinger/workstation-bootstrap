@@ -22,7 +22,8 @@ import start_config
 
 COMPLETE = """
 [identity]
-item_title = "Another key"
+item_title_format = "Another key for {machine}"
+legacy_item_title = "Old shared key"
 vault = "Personal"
 key_file_name = "another.pub"
 
@@ -46,7 +47,8 @@ def write(tmp_path: Path, text: str) -> Path:
 
 def test_the_shipped_settings_load() -> None:
     config = starter_config()
-    assert config.identity.item_title == "GitHub SSH (workstation)"
+    assert config.identity.item_title("studio") == "GitHub SSH (studio)"
+    assert config.identity.legacy_item_title == "GitHub SSH (workstation)"
     assert config.identity.vault == "Private"
     assert config.repository.clone_dir == Path(".config/mise")
     assert config.repository.url.startswith("git@github.com:")
@@ -60,11 +62,12 @@ def test_a_complete_file_loads_every_value(tmp_path: Path) -> None:
 
 
 def test_an_incomplete_file_names_every_missing_setting_and_no_value(tmp_path: Path) -> None:
-    text = '[identity]\nitem_title = "secret-looking-title"\n\n[repository]\nurl = ""\n'
+    text = '[identity]\nlegacy_item_title = "secret-looking-title"\n\n[repository]\nurl = ""\n'
     with pytest.raises(base.StageError) as raised:
         start_config.load_config(write(tmp_path, text))
     message = str(raised.value)
     for name in (
+        "identity.item_title_format",
         "identity.vault",
         "identity.key_file_name",
         "repository.url",
@@ -72,8 +75,25 @@ def test_an_incomplete_file_names_every_missing_setting_and_no_value(tmp_path: P
         "repository.hooks_path",
     ):
         assert name in message
-    assert "identity.item_title" not in message
+    assert "identity.legacy_item_title" not in message
     assert "secret-looking-title" not in message
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('"Another key for {machine}"', '"Another key"'),
+        ('"Another key for {machine}"', '"Another {key} for {machine}"'),
+        ('"Another key for {machine}"', '"Another key for {machine"'),
+        ('"Another key for {machine}"', '"Another/key for {machine}"'),
+        ('"Old shared key"', '"Old/shared key"'),
+    ],
+)
+def test_an_item_title_that_fnox_or_the_machine_name_cannot_fill_is_refused(
+    tmp_path: Path, old: str, new: str
+) -> None:
+    with pytest.raises(base.StageError, match="identity"):
+        start_config.load_config(write(tmp_path, COMPLETE.replace(old, new)))
 
 
 @pytest.mark.parametrize("text", ["", "[identity]\nvault = 3\n", "not = [valid"])
@@ -135,7 +155,7 @@ def test_the_settings_choose_the_clone_address_directory_hooks_and_key_item(
     assert hooks == "hooks"
     assert (machine.home / ".ssh" / "another.pub").is_file()
     item_calls = [call for call in machine.calls("op") if call[:2] == ["item", "create"]]
-    assert item_calls[0][item_calls[0].index("--title") + 1] == "Another key"
+    assert item_calls[0][item_calls[0].index("--title") + 1] == "Another key for test-mac"
     assert item_calls[0][item_calls[0].index("--vault") + 1] == "Personal"
 
 

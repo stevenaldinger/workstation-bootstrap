@@ -14,6 +14,8 @@ if TYPE_CHECKING:
     from start_config import StartConfig
 
 AGENT_SOCKET_RELATIVE = Path("Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock")
+# This machine's name and key item, which the setup repository's ws also reads and writes.
+MACHINE_FILE_RELATIVE = Path(".config/ws/machine.toml")
 TAIL_LINES = 3
 # A captured command (op, gh, git) that has not finished by now is stuck, not slow.
 COMMAND_TIMEOUT_SECONDS = 120.0
@@ -74,6 +76,17 @@ MESSAGES: dict[str, str] = {
     "key.title": "Create the GitHub SSH key in 1Password",
     "key.created": "Created the key {item} in the {vault} vault.",
     "key.unreadable": "The public key of {item} could not be read: {detail}",
+    "key.adopted": (
+        "Kept the shared key {item}, because this machine's public key file already holds it."
+    ),
+    "machine.unreadable": (
+        "The machine file {path} could not be read: {detail}. Fix the file or remove it, then "
+        "run the same command again."
+    ),
+    "machine.slash": (
+        "The key item title {item} holds a slash, which 1Password references cannot name. "
+        "Change name or key_item in {path}, then run the same command again."
+    ),
     "register.title": "Register the key with GitHub",
     "register.registered": "Registered the key on GitHub.",
     "register.skipped": "Skipped: {switch}=1, so the key is not registered or checked with GitHub.",
@@ -382,6 +395,10 @@ class Context:
     @property
     def key_file(self) -> Path:
         return self.ssh_dir / self.config.identity.key_file_name
+
+    @property
+    def machine_file(self) -> Path:
+        return self.home / MACHINE_FILE_RELATIVE
 
     @property
     def agent_socket(self) -> Path:
