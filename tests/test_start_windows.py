@@ -16,6 +16,7 @@ from starter_support import (
     FakeRegistry,
     Session,
     WindowsHost,
+    build_machine,
     build_windows_host,
     make_context,
     make_mirror,
@@ -384,3 +385,26 @@ def test_the_real_registry_writes_reads_checks_and_deletes_a_value() -> None:
     machine_path = registry.read_value(windows.HKLM, windows.MACHINE_ENVIRONMENT_KEY, "Path")
     assert machine_path and "system32" in machine_path.lower()
     assert isinstance(registry.key_exists(windows.HKLM, windows.REBOOT_PENDING_KEY), bool)
+
+
+def test_the_arm_proof_skips_turning_on_wsl_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """windows-11-arm runs no WSL; its client smoke proves the steps after this one."""
+    platform = windows.windows_platform(
+        registry=FakeRegistry(),
+        local_app_data=tmp_path,
+        environ={windows.SKIP_SUPPORT_ENV: "1"},
+    )
+    session = make_session()
+    ctx = make_context(build_machine(tmp_path, monkeypatch), session, platform=platform)
+
+    def no_command(*_args: object, **_kwargs: object) -> base.Completed:
+        raise AssertionError("no command may run when the WSL step is skipped")
+
+    ctx.run = no_command
+    title, step = platform.steps_before_packages[0]
+    step(ctx)
+    assert title == "wsl.title"
+    assert session.console.shown == ["wsl.skipped"]
+    assert windows.SKIP_SUPPORT_ENV == "WS_SKIP_SUPPORT_CHECK"

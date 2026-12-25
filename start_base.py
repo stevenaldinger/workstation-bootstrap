@@ -129,6 +129,7 @@ MESSAGES: dict[str, str] = {
         "Windows Subsystem for Linux is not turned on. Windows will ask for administrator "
         "approval to turn it on; approve it so Ubuntu can be installed later."
     ),
+    "wsl.skipped": "Skipped: {switch}=1, so Windows Subsystem for Linux is not turned on.",
     "wsl.failed": (
         "Windows Subsystem for Linux is still not working after it was turned on: {detail}"
     ),

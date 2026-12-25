@@ -49,6 +49,9 @@ EXIT_RESTART_REQUIRED = 3010
 SSH_AGENT_SERVICE = "ssh-agent"
 # Proof-only switch: keep the Windows agent service, which the proof uses to hold a stand-in key.
 KEEP_AGENT_SERVICE_ENV = "WS_KEEP_SSH_AGENT_SERVICE"
+# Set only by the clean-machine proof's windows-11-arm job, whose runner cannot run WSL: start.ps1
+# skips the support test, and the WSL step is skipped with it.
+SKIP_SUPPORT_ENV = "WS_SKIP_SUPPORT_CHECK"
 STARTER_SCRIPT = Path("workstation-bootstrap") / "start.ps1"
 WSL_ENVIRONMENT = {"WSL_UTF8": "1"}
 ONEPASSWORD_SETTINGS_URL = "onepassword://settings/developers"
@@ -233,6 +236,11 @@ def enable_wsl(ctx: Context, registry: Registry, local_app_data: Path) -> None:
     registry.delete_value(HKCU, RUN_ONCE_KEY, RUN_ONCE_VALUE)
 
 
+def skip_wsl(ctx: Context) -> None:
+    """The WSL step on a runner that cannot run WSL: say it was skipped, and change nothing."""
+    ctx.console.say("wsl.skipped", switch=SKIP_SUPPORT_ENV)
+
+
 def agent_service_state(ctx: Context) -> tuple[bool, bool] | None:
     """(stopped, disabled) for the Windows agent service, or None when it is not installed."""
     query = ctx.run([tool("sc.exe"), "query", SSH_AGENT_SERVICE], None)
@@ -336,6 +344,13 @@ def windows_platform(
         agent_probe=windows_agent_probe,
         refresh_environment=lambda _ctx: refresh_path(reg, env, local),
         execv=windows_exec,
-        steps_before_packages=(("wsl.title", lambda ctx: enable_wsl(ctx, reg, local)),),
+        steps_before_packages=(
+            (
+                "wsl.title",
+                skip_wsl
+                if env.get(SKIP_SUPPORT_ENV) == "1"
+                else lambda ctx: enable_wsl(ctx, reg, local),
+            ),
+        ),
         steps_before_integrations=(("agent.title", lambda ctx: free_agent_pipe(ctx, env)),),
     )
