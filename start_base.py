@@ -63,7 +63,8 @@ MESSAGES: dict[str, str] = {
     "sign-in.prompt": (
         "In the 1Password app that just opened, sign in to the personal account {account}, "
         "then press Enter. The app's developer settings must also have 'Integrate with "
-        "1Password CLI' turned on, or the command line cannot see the account."
+        "1Password CLI' turned on, or the command line cannot see the account. The SSH agent "
+        "setting comes in the next step; turning it on now does no harm."
     ),
     "sign-in.absent": "the personal account {account} is not listed by the 1Password command line",
     "integrations.title": "Turn on the 1Password command-line integration and SSH agent",
@@ -117,8 +118,10 @@ MESSAGES: dict[str, str] = {
     ),
     "integrations.prompt-windows": (
         "In the 1Password developer settings that just opened, turn on 'Integrate with "
-        "1Password CLI' and 'Use the SSH agent'. If Windows Hello is off in the Security "
-        "settings, turn it on there. Then press Enter."
+        "1Password CLI' and 'Use the SSH agent'. Then, in 1Password's Security settings, turn "
+        "on 'Unlock using Windows Hello'. If 1Password says Windows Hello is not set up, set up "
+        "a PIN first in Windows Settings > Accounts > Sign-in options > PIN (Windows Hello), "
+        "then return to 1Password. Then press Enter."
     ),
     "integrations.agent-missing": "the 1Password SSH agent offered no key: {detail}",
     "wsl.title": "Turn on Windows Subsystem for Linux",
@@ -132,7 +135,9 @@ MESSAGES: dict[str, str] = {
     "agent.title": "Free the SSH agent pipe for 1Password",
     "agent.reason": (
         "The Windows OpenSSH Authentication Agent service holds the pipe that 1Password's SSH "
-        "agent needs. Windows will ask for administrator approval to stop and disable it."
+        "agent needs. Windows will ask for administrator approval to stop and disable it. When "
+        "1Password later asks whether that service is disabled, it is: confirm, or let "
+        "1Password disable it."
     ),
     "agent.failed": (
         "The OpenSSH Authentication Agent service is still running or enabled: {detail}"
